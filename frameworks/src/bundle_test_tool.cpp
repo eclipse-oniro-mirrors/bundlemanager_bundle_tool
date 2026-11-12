@@ -47,6 +47,7 @@
 #include "common_event_manager.h"
 #include "common_event_support.h"
 #include "permission_define.h"
+#include "interfaces/hap_verify.h"
 #include "iservice_registry.h"
 #include "data_group_info.h"
 #include "ipc_group_info.h"
@@ -198,10 +199,19 @@ const std::string MSG_ERR_BUNDLEMANAGER_SET_DEBUG_MODE_SEND_REQUEST_ERROR = "err
 const std::string MSG_ERR_BUNDLEMANAGER_SET_DEBUG_MODE_UID_CHECK_FAILED = "error: uid check failed.\n";
 
 static const std::string TOOL_NAME = "bundle_test_tool";
+const std::string HELP_MSG_VERIFY_HAP_PERMISSION =
+    "usage: bundle_test_tool verifyHapPermission -p <package-path> [-c <enterprise-cert-dir>]\n"
+    "  -h  show help\n"
+    "  -p  signed package path\n"
+    "  -c  enterprise certificate directory (optional)\n"
+    "Verification always uses All mode with enterprise re-sign verification enabled.\n"
+    "Check the printed AppVerify ret; the tool process exit code is not the verification result.\n";
+
 static const std::string HELP_MSG =
     "usage: bundle_test_tool <command> <options>\n"
     "These are common bundle_test_tool commands list:\n"
     "  help                             list available commands\n"
+    "  verifyHapPermission              verify a package and parse permission metadata locally\n"
     "  setrm                            set module isRemovable by given bundle name and module name\n"
     "  getrm                            obtain the value of isRemovable by given bundle name and module name\n"
     "  installSandbox                   indicates install sandbox\n"
@@ -2483,6 +2493,7 @@ ErrCode BundleTestTool::CreateCommandMap()
 {
     commandMap_ = {
         {"help", std::bind(&BundleTestTool::RunAsHelpCommand, this)},
+        {"verifyHapPermission", std::bind(&BundleTestTool::RunAsVerifyHapPermissionCommand, this)},
         {"queryAtmRecoveryInfo", std::bind(&BundleTestTool::RunAsQueryAtmRecoveryInfo, this)},
         {"check", std::bind(&BundleTestTool::RunAsCheckCommand, this)},
         {"setrm", std::bind(&BundleTestTool::RunAsSetRemovableCommand, this)},
@@ -2646,9 +2657,64 @@ ErrCode BundleTestTool::CreateMessageMap()
     return OHOS::ERR_OK;
 }
 
+ErrCode BundleTestTool::RunAsVerifyHapPermissionCommand()
+{
+    std::string path;
+    std::string certPath;
+    if (argList_.size() == 1 && argList_[0] == "-h") {
+        resultReceiver_ = HELP_MSG_VERIFY_HAP_PERMISSION;
+        return OHOS::ERR_OK;
+    }
+    for (size_t i = 0; i < argList_.size(); ++i) {
+        const std::string option = argList_[i];
+        if ((option != "-p" && option != "-c") || i + 1 >= argList_.size() ||
+            argList_[i + 1].empty() || argList_[i + 1][0] == '-') {
+            resultReceiver_ = "error: invalid arguments.\n" + HELP_MSG_VERIFY_HAP_PERMISSION;
+            return OHOS::ERR_INVALID_VALUE;
+        }
+        std::string &value = option == "-p" ? path : certPath;
+        if (!value.empty()) {
+            resultReceiver_ = "error: duplicate option.\n" + HELP_MSG_VERIFY_HAP_PERMISSION;
+            return OHOS::ERR_INVALID_VALUE;
+        }
+        value = argList_[++i];
+    }
+    if (path.empty()) {
+        resultReceiver_ = "error: package path is required.\n" + HELP_MSG_VERIFY_HAP_PERMISSION;
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    namespace Verify = OHOS::Security::Verify;
+    Verify::VerifyParams params;
+    params.filePath = path;
+    params.certPath = certPath;
+    params.type = Verify::VerifyType::All;
+    params.verifyEnterpriseResign = true;
+    Verify::BootstrapInfo bootstrapInfo;
+    Verify::ProvisionInfo provisionInfo;
+    bool isChanged = false;
+    const auto begin = std::chrono::steady_clock::now();
+    const int32_t ret = Verify::VerifyOrParseHapPermission(params, bootstrapInfo, provisionInfo, isChanged);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - begin).count();
+    resultReceiver_ = "VerifyOrParseHapPermission ret=" + std::to_string(ret) +
+        ", type=All, isChanged=" + std::to_string(isChanged) +
+        ", elapsedMs=" + std::to_string(elapsed) + "\n";
+    if (ret != Verify::VERIFY_SUCCESS) {
+        resultReceiver_ += "VERIFY_FAILED\n";
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    resultReceiver_ += "VERIFY_SUCCESS\nbootstrapSize=" + std::to_string(bootstrapInfo.GetSize()) +
+        ", moduleRawSize=" + std::to_string(bootstrapInfo.moduleRaw.size()) +
+        ", shareFilesRawSize=" + std::to_string(bootstrapInfo.shareFilesRaw.size()) + "\n";
+    return OHOS::ERR_OK;
+}
+
 ErrCode BundleTestTool::Init()
 {
     APP_LOGI("BundleTestTool Init()");
+    if (cmd_ == "verifyHapPermission") {
+        return OHOS::ERR_OK;
+    }
     if (cmd_ == "call") {
         if (ipcCaller_ == nullptr) {
             ipcCaller_ = std::make_unique<GenericIpcCaller>();

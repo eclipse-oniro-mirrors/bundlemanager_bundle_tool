@@ -57,6 +57,7 @@ private:
     std::string GetResMsg(int32_t code, const std::shared_ptr<QuickFixResult> &quickFixRes);
 
     ErrCode RunAsHelpCommand();
+    ErrCode RunAsVerifyHapPermissionCommand();
     ErrCode RunAsCheckCommand();
     ErrCode CheckOperation(int userId, std::string deviceId, std::string bundleName,
         std::string moduleName, std::string abilityName);
