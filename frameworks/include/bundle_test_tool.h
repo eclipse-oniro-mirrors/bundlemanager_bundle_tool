@@ -192,6 +192,8 @@ private:
     ErrCode RunAsGetOdidResetCount();
     ErrCode RunAsSetBundleFirstLaunch();
     ErrCode RunAsGetTopNLargestItemsInAppDataDir();
+    // eg: bundle_test_tool queryReconcileCache -n <bundle-name> -u <user-id>
+    ErrCode RunAsQueryReconcileCache();
     // eg: bundle_test_tool filterBundleListByDeviceModeDistributionPolicies -p <policies>
     ErrCode RunAsFilterBundleListByDeviceModeDistributionPolicies();
     // eg: bundle_test_tool batchGetBundleInfo -n <bundle-name>,<bundle-name> -f <flags> -u <user-id>

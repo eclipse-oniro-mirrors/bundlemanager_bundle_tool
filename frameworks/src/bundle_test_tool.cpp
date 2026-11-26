@@ -39,6 +39,7 @@
 #include "bundle_constants.h"
 #include "bundle_death_recipient.h"
 #include "bundle_dir.h"
+#include "bundle_framework_core_ipc_interface_code.h"
 #include "bundle_mgr_client.h"
 #include "bundle_mgr_ext_client.h"
 #include "bundle_mgr_proxy.h"
@@ -49,6 +50,9 @@
 #include "iservice_registry.h"
 #include "data_group_info.h"
 #include "ipc_group_info.h"
+#include "ipc_object_stub.h"
+#include "message_option.h"
+#include "message_parcel.h"
 #include "directory_ex.h"
 #include "disposed_rule.h"
 #include "get_largest_items_callback_host.h"
@@ -795,6 +799,15 @@ const std::string HELP_MSG_GET_TOP_N_LARGEST_ITEMS =
     "  -n, --bundle-name  <bundle-name>       specify bundle name of the application\n"
     "  -u, --user-id <user-id>                specify a user id\n"
     "  -a, --app-index <app-index>            specify a app index\n";
+
+const std::string HELP_MSG_QUERY_RECONCILE_CACHE =
+    "usage: bundle_test_tool queryReconcileCache <options>\n"
+    "eg:bundle_test_tool queryReconcileCache -n <bundle-name>\n"
+    "output: the record fields as a JSON object (bundleName/versionCode/bundleType/"
+    "entry/isSystemApp/modules), or {\"isExist\": false} when no record\n"
+    "options list:\n"
+    "  -h, --help                             list available commands\n"
+    "  -n, --bundle-name  <bundle-name>       specify bundle name of the application\n";
 
 const std::string HELP_MSG_FILTER_BUNDLE_LIST_BY_DEVICE_MODE_DISTRIBUTION_POLICIES =
     "usage: bundle_test_tool filterBundleListByDeviceModeDistributionPolicies <options>\n"
@@ -1762,6 +1775,15 @@ const struct option LONG_OPTIONS_GET_BUNDLE_STATS[] = {
     {nullptr, 0, nullptr, 0},
 };
 
+// v11: the reconcile cache query addresses the single shared copy under the
+// public cache directory, so the command takes the variable bundle name only.
+const std::string SHORT_OPTIONS_QUERY_RECONCILE_CACHE = "hn:";
+const struct option LONG_OPTIONS_QUERY_RECONCILE_CACHE[] = {
+    {"help", no_argument, nullptr, 'h'},
+    {"bundle-name", required_argument, nullptr, 'n'},
+    {nullptr, 0, nullptr, 0},
+};
+
 const std::string SHORT_OPTIONS_BATCH_GET_BUNDLE_STATS = "hn:u:s:";
 const struct option LONG_OPTIONS_BATCH_GET_BUNDLE_STATS[] = {
     {"help", no_argument, nullptr, 'h'},
@@ -2553,6 +2575,7 @@ ErrCode BundleTestTool::CreateCommandMap()
         {"getOdidResetCount", std::bind(&BundleTestTool::RunAsGetOdidResetCount, this)},
         {"setBundleFirstLaunch", std::bind(&BundleTestTool::RunAsSetBundleFirstLaunch, this)},
         {"getTopNLargestItemsInAppDataDir", std::bind(&BundleTestTool::RunAsGetTopNLargestItemsInAppDataDir, this)},
+        {"queryReconcileCache", std::bind(&BundleTestTool::RunAsQueryReconcileCache, this)},
         {"batchGetBundleInfo", std::bind(&BundleTestTool::RunAsBatchGetBundleInfo, this)},
         {"parseSpmModule", std::bind(&BundleTestTool::RunAsParseSpmModule, this)},
         {"getSandboxDataDirName", std::bind(&BundleTestTool::RunAsGetSandboxDataDirName, this)},
@@ -12170,6 +12193,216 @@ ErrCode BundleTestTool::ExecuteGetSandboxExtAbilityInfoOptimal(const std::string
     resultReceiver_.append(jsonObject.dump(Constants::DUMP_INDENT));
     resultReceiver_.append("\n");
     return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::RunAsQueryReconcileCache()
+{
+    APP_LOGD("RunAsQueryReconcileCache start");
+    std::string bundleName;
+    // v11: -n only (the single shared copy has no user dimension, so the
+    // -u/--user-id option is gone); same parse skeleton as
+    // BundleNameAndUserIdCommonFunc without the user-id/app-index branches.
+    int32_t result = OHOS::ERR_OK;
+    int32_t counter = 0;
+    while (true) {
+        counter++;
+        int32_t option = getopt_long(argc_, argv_, SHORT_OPTIONS_QUERY_RECONCILE_CACHE.c_str(),
+            LONG_OPTIONS_QUERY_RECONCILE_CACHE, nullptr);
+        APP_LOGD("option: %{public}d, optopt: %{public}d, optind: %{public}d", option, optopt, optind);
+        if (optind < 0 || optind > argc_) {
+            return OHOS::ERR_INVALID_VALUE;
+        }
+        if (option == -1) {
+            if (counter == 1) {
+                // When scanning the first argument
+                if (strcmp(argv_[optind], cmd_.c_str()) == 0) {
+                    resultReceiver_.append(HELP_MSG_NO_OPTION + "\n");
+                    result = OHOS::ERR_INVALID_VALUE;
+                }
+            }
+            break;
+        }
+        if (option == '?') {
+            switch (optopt) {
+                case 'n': {
+                    resultReceiver_.append(STRING_REQUIRE_CORRECT_VALUE);
+                    result = OHOS::ERR_INVALID_VALUE;
+                    break;
+                }
+                default: {
+                    std::string unknownOption = "";
+                    std::string unknownOptionMsg = GetUnknownOptionMsg(unknownOption);
+                    resultReceiver_.append(unknownOptionMsg);
+                    result = OHOS::ERR_INVALID_VALUE;
+                    break;
+                }
+            }
+            break;
+        }
+        switch (option) {
+            case 'h': {
+                result = OHOS::ERR_INVALID_VALUE;
+                break;
+            }
+            case 'n': {
+                bundleName = optarg;
+                break;
+            }
+            default: {
+                result = OHOS::ERR_INVALID_VALUE;
+                break;
+            }
+        }
+    }
+    if (result == OHOS::ERR_OK) {
+        if (resultReceiver_ == "" && bundleName.size() == 0) {
+            resultReceiver_.append(HELP_MSG_NO_BUNDLE_NAME_OPTION + "\n");
+            result = OHOS::ERR_INVALID_VALUE;
+        }
+    }
+    if (result != OHOS::ERR_OK) {
+        resultReceiver_.append(HELP_MSG_QUERY_RECONCILE_CACHE);
+        return result;
+    }
+    ReloadNativeTokenInfo();
+    if (bundleMgrProxy_ == nullptr) {
+        bundleMgrProxy_ = BundleCommandCommon::GetBundleMgrProxy();
+    }
+    if (bundleMgrProxy_ == nullptr || bundleMgrProxy_->AsObject() == nullptr) {
+        resultReceiver_.append("error: failed to get bundle manager proxy.\n");
+        return ERR_APPEXECFWK_SERVICE_INTERNAL_ERROR;
+    }
+    // data = InterfaceToken(IBundleMgr) + String(variable bundle name);
+    // reply = Int32(result) + Int32(1) + record marshalling stream
+    // (v12: the state set is fully encoded in the result code — the Int32(1)
+    // parcelable meta tag and the stream only when result is ERR_OK; a
+    // missing record arrives as the installd NOT_EXIST code and prints
+    // {"isExist": false}, parse/IO failures print the errCode JSON; the
+    // stream carries bundleType between isSystemApp and the module pairs).
+    const std::u16string descriptor = u"ohos.appexecfwk.BundleMgr";
+    MessageParcel data;
+    if (!data.WriteInterfaceToken(descriptor) || !data.WriteString(bundleName)) {
+        resultReceiver_.append("error: failed to write query request.\n");
+        return ERR_APPEXECFWK_PARCEL_ERROR;
+    }
+    MessageParcel reply;
+    MessageOption option(MessageOption::TF_SYNC);
+    APP_LOGI("RunAsQueryReconcileCache request, bundleName: %{public}s", bundleName.c_str());
+    // The query is foundation-only on the BMS side (v8): switch to the
+    // foundation uid for the request and restore root afterwards
+    // (QueryExtensionAbilityInfoOptimal / DeleteDisposedRules setuid
+    // precedents). The tool must run as root; a non-root run fails the
+    // setuid and the request is rejected by the BMS foundation gate
+    // (8521226 through the JSON errCode output).
+    setuid(Constants::FOUNDATION_UID);
+    int32_t ret = bundleMgrProxy_->AsObject()->SendRequest(
+        static_cast<uint32_t>(BundleMgrInterfaceCode::QUERY_RECONCILE_CACHE), data, reply, option);
+    setuid(Constants::ROOT_UID);
+    if (ret != NO_ERROR) {
+        APP_LOGE("RunAsQueryReconcileCache send request failed, result: %{public}d", ret);
+        resultReceiver_.append("error: IPC request failed, result: " + std::to_string(ret) + ".\n");
+        return ERR_APPEXECFWK_SERVICE_INTERNAL_ERROR;
+    }
+    auto appendReadError = [this]() {
+        resultReceiver_.append("error: failed to read reconcile cache reply.\n");
+        return ERR_APPEXECFWK_PARCEL_ERROR;
+    };
+    int32_t resultCode = ERR_OK;
+    if (!reply.ReadInt32(resultCode)) {
+        return appendReadError();
+    }
+    if (resultCode == ERR_APPEXECFWK_INSTALLD_RECONCILE_CACHE_NOT_EXIST) {
+        // v12: the no-record state carries its own installd code now; keep the
+        // historical {"isExist": false} tool output for it.
+        nlohmann::json noRecord;
+        noRecord["isExist"] = false;
+        resultReceiver_ = noRecord.dump(Constants::DUMP_INDENT) + "\n";
+        return ERR_OK;
+    }
+    if (resultCode != ERR_OK) {
+        APP_LOGE("RunAsQueryReconcileCache failed, errCode: %{public}d", resultCode);
+        nlohmann::json errorOutput;
+        errorOutput["errCode"] = resultCode;
+        resultReceiver_ = errorOutput.dump(Constants::DUMP_INDENT) + "\n";
+        return resultCode;
+    }
+    // WriteParcelable prefixes the field stream with a non-null meta tag (1)
+    // before calling Marshalling (Parcel::WriteParcelable in c_utils); the
+    // tag only accompanies the ERR_OK record stream.
+    int32_t parcelableTag = 0;
+    if (!reply.ReadInt32(parcelableTag) || parcelableTag != 1) {
+        return appendReadError();
+    }
+    // Record field set: fixed-sequence basic types mirroring the record marshalling
+    // order: name, version, entry module/ability names, entryVisible, isSystemApp,
+    // bundleType, module pairs. The reply is printed as a JSON object (field names
+    // mirror the record fields) so the output is directly machine- and human-readable.
+    constexpr int32_t QUERY_RECONCILE_CACHE_MAX_MODULE_COUNT = 1024;
+    // v13: user-count sanity bound for the reply (same value as the record
+    // layer limit).
+    constexpr int32_t QUERY_RECONCILE_CACHE_MAX_USER_COUNT = 1024;
+    nlohmann::json output;
+    output["bundleName"] = Str16ToStr8(reply.ReadString16());
+    uint32_t versionCode = 0;
+    if (!reply.ReadUint32(versionCode)) {
+        return appendReadError();
+    }
+    output["versionCode"] = versionCode;
+    output["entryModuleName"] = Str16ToStr8(reply.ReadString16());
+    output["entryAbilityName"] = Str16ToStr8(reply.ReadString16());
+    bool entryVisible = false;
+    if (!reply.ReadBool(entryVisible)) {
+        return appendReadError();
+    }
+    output["entryVisible"] = entryVisible;
+    bool isSystemApp = false;
+    if (!reply.ReadBool(isSystemApp)) {
+        return appendReadError();
+    }
+    output["isSystemApp"] = isSystemApp;
+    int32_t bundleType = 0;
+    if (!reply.ReadInt32(bundleType)) {
+        return appendReadError();
+    }
+    output["bundleType"] = bundleType;
+    int32_t moduleCount = 0;
+    if (!reply.ReadInt32(moduleCount) || moduleCount < 0 ||
+        moduleCount > QUERY_RECONCILE_CACHE_MAX_MODULE_COUNT) {
+        return appendReadError();
+    }
+    output["modules"] = nlohmann::json::array();
+    for (int32_t i = 0; i < moduleCount; ++i) {
+        // Read both strings with the checked overload: a failed read must
+        // abort the loop instead of continuing with leftover values (CC-2).
+        std::u16string moduleName;
+        std::u16string hapPath;
+        if (!reply.ReadString16(moduleName) || !reply.ReadString16(hapPath)) {
+            return appendReadError();
+        }
+        nlohmann::json module;
+        module["moduleName"] = Str16ToStr8(moduleName);
+        module["hapPath"] = Str16ToStr8(hapPath);
+        output["modules"].push_back(module);
+    }
+    // v13: the user set rides after the module list (same field order as
+    // file format v4). Shared-bundle HSPs carry the empty array, the
+    // cross-user APP_SERVICE_FWK type anchors to user 0, ordinary bundles
+    // mirror their DB install-user set.
+    int32_t userIdCount = 0;
+    if (!reply.ReadInt32(userIdCount) || userIdCount < 0 ||
+        userIdCount > QUERY_RECONCILE_CACHE_MAX_USER_COUNT) {
+        return appendReadError();
+    }
+    output["userIds"] = nlohmann::json::array();
+    for (int32_t i = 0; i < userIdCount; ++i) {
+        int32_t userId = 0;
+        if (!reply.ReadInt32(userId)) {
+            return appendReadError();
+        }
+        output["userIds"].push_back(userId);
+    }
+    resultReceiver_ = output.dump(Constants::DUMP_INDENT) + "\n";
+    return ERR_OK;
 }
 } // AppExecFwk
 } // OHOS
