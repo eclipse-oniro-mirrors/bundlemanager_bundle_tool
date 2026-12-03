@@ -58,6 +58,7 @@ private:
 
     ErrCode RunAsHelpCommand();
     ErrCode RunAsVerifyHapPermissionCommand();
+    ErrCode RunAsParseHapProfileCommand();
     ErrCode RunAsCheckCommand();
     ErrCode CheckOperation(int userId, std::string deviceId, std::string bundleName,
         std::string moduleName, std::string abilityName);

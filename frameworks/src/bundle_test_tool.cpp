@@ -207,11 +207,18 @@ const std::string HELP_MSG_VERIFY_HAP_PERMISSION =
     "Verification always uses All mode with enterprise re-sign verification enabled.\n"
     "Check the printed AppVerify ret; the tool process exit code is not the verification result.\n";
 
+static const std::string HELP_MSG_PARSE_HAP_PROFILE =
+    "usage: bundle_test_tool parseHapProfile -p <package-path>\n"
+    "  -h  show help\n"
+    "  -p  signed package path\n"
+    "Parses profile metadata. Check the printed AppVerify ret for the result.\n";
+
 static const std::string HELP_MSG =
     "usage: bundle_test_tool <command> <options>\n"
     "These are common bundle_test_tool commands list:\n"
     "  help                             list available commands\n"
     "  verifyHapPermission              verify a package and parse permission metadata locally\n"
+    "  parseHapProfile                  parse a package's provision profile locally\n"
     "  setrm                            set module isRemovable by given bundle name and module name\n"
     "  getrm                            obtain the value of isRemovable by given bundle name and module name\n"
     "  installSandbox                   indicates install sandbox\n"
@@ -2494,6 +2501,7 @@ ErrCode BundleTestTool::CreateCommandMap()
     commandMap_ = {
         {"help", std::bind(&BundleTestTool::RunAsHelpCommand, this)},
         {"verifyHapPermission", std::bind(&BundleTestTool::RunAsVerifyHapPermissionCommand, this)},
+        {"parseHapProfile", std::bind(&BundleTestTool::RunAsParseHapProfileCommand, this)},
         {"queryAtmRecoveryInfo", std::bind(&BundleTestTool::RunAsQueryAtmRecoveryInfo, this)},
         {"check", std::bind(&BundleTestTool::RunAsCheckCommand, this)},
         {"setrm", std::bind(&BundleTestTool::RunAsSetRemovableCommand, this)},
@@ -2709,10 +2717,36 @@ ErrCode BundleTestTool::RunAsVerifyHapPermissionCommand()
     return OHOS::ERR_OK;
 }
 
+ErrCode BundleTestTool::RunAsParseHapProfileCommand()
+{
+    if (argList_.size() == 1 && argList_[0] == "-h") {
+        resultReceiver_ = HELP_MSG_PARSE_HAP_PROFILE;
+        return OHOS::ERR_OK;
+    }
+    if (argList_.size() != 2 || argList_[0] != "-p" || argList_[1].empty() || argList_[1][0] == '-') {
+        resultReceiver_ = "error: expected -p <package-path>.\n" + HELP_MSG_PARSE_HAP_PROFILE;
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    namespace Verify = OHOS::Security::Verify;
+    Verify::HapVerifyResult profileResult;
+    const auto begin = std::chrono::steady_clock::now();
+    const int32_t ret = Verify::ParseHapProfile(argList_[1], profileResult);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - begin).count();
+    resultReceiver_ = "ParseHapProfile ret=" + std::to_string(ret) +
+        ", elapsedMs=" + std::to_string(elapsed) + "\n";
+    if (ret != Verify::VERIFY_SUCCESS) {
+        resultReceiver_ += "PARSE_FAILED\n";
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    resultReceiver_ += "PARSE_SUCCESS\n";
+    return OHOS::ERR_OK;
+}
+
 ErrCode BundleTestTool::Init()
 {
     APP_LOGI("BundleTestTool Init()");
-    if (cmd_ == "verifyHapPermission") {
+    if (cmd_ == "verifyHapPermission" || cmd_ == "parseHapProfile") {
         return OHOS::ERR_OK;
     }
     if (cmd_ == "call") {

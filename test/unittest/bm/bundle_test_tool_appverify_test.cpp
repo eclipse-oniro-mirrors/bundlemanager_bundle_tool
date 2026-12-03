@@ -36,6 +36,9 @@ namespace {
 int g_calls = 0;
 int32_t g_result = Verify::VERIFY_SUCCESS;
 Verify::VerifyParams g_params;
+int g_profileCalls = 0;
+std::string g_profilePath;
+bool g_profileReadFile = false;
 }
 
 namespace OHOS::Security::Verify {
@@ -50,6 +53,14 @@ int32_t VerifyOrParseHapPermission(const VerifyParams& params, BootstrapInfo& bo
     bootstrap.moduleRaw = "{}";
     return g_result;
 }
+
+int32_t ParseHapProfile(const std::string& filePath, HapVerifyResult&, bool readFile)
+{
+    ++g_profileCalls;
+    g_profilePath = filePath;
+    g_profileReadFile = readFile;
+    return g_result;
+}
 }
 
 class BundleTestToolAppverifyTest : public testing::Test {
@@ -59,10 +70,14 @@ public:
         g_calls = 0;
         g_result = Verify::VERIFY_SUCCESS;
         g_params = Verify::VerifyParams {};
+        g_profileCalls = 0;
+        g_profilePath.clear();
+        g_profileReadFile = true;
     }
-    std::unique_ptr<BundleTestTool> Command(std::initializer_list<std::string> options)
+    std::unique_ptr<BundleTestTool> Command(std::initializer_list<std::string> options,
+        const std::string& name = "verifyHapPermission")
     {
-        args_ = {"bundle_test_tool", "verifyHapPermission"};
+        args_ = {"bundle_test_tool", name};
         args_.insert(args_.end(), options.begin(), options.end());
         argv_.clear();
         for (auto& arg : args_) {
@@ -137,4 +152,38 @@ HWTEST_F(BundleTestToolAppverifyTest, DispatchesWithoutBmsProxies, TestSize.Leve
     const std::string output = command->ExecCommand();
     EXPECT_EQ(g_calls, 1);
     EXPECT_NE(output.find("VERIFY_SUCCESS"), std::string::npos);
+}
+
+HWTEST_F(BundleTestToolAppverifyTest, ParsesProfileWithoutBmsProxies, TestSize.Level1)
+{
+    auto command = Command({"-p", "/data/local/tmp/large.hap"}, "parseHapProfile");
+    EXPECT_EQ(command->Init(), ERR_OK);
+    const std::string output = command->ExecCommand();
+    EXPECT_EQ(g_profileCalls, 1);
+    EXPECT_EQ(g_profilePath, "/data/local/tmp/large.hap");
+    EXPECT_FALSE(g_profileReadFile);
+    EXPECT_NE(output.find("ParseHapProfile ret=0"), std::string::npos);
+    EXPECT_NE(output.find("PARSE_SUCCESS"), std::string::npos);
+}
+
+HWTEST_F(BundleTestToolAppverifyTest, ReportsProfileParseFailure, TestSize.Level1)
+{
+    g_result = Verify::PROFILE_PARSE_FAIL;
+    auto command = Command({"-p", "/data/local/tmp/damaged.hap"}, "parseHapProfile");
+    EXPECT_EQ(command->RunAsParseHapProfileCommand(), ERR_INVALID_VALUE);
+    EXPECT_EQ(g_profileCalls, 1);
+    EXPECT_NE(command->resultReceiver_.find("ParseHapProfile ret=" + std::to_string(g_result)), std::string::npos);
+    EXPECT_NE(command->resultReceiver_.find("PARSE_FAILED"), std::string::npos);
+}
+
+HWTEST_F(BundleTestToolAppverifyTest, ProfileHelpAndInvalidArguments, TestSize.Level1)
+{
+    auto help = Command({"-h"}, "parseHapProfile");
+    EXPECT_EQ(help->RunAsParseHapProfileCommand(), ERR_OK);
+    EXPECT_NE(help->resultReceiver_.find("usage: bundle_test_tool parseHapProfile"), std::string::npos);
+
+    auto invalid = Command({"-p", "-h"}, "parseHapProfile");
+    EXPECT_EQ(invalid->RunAsParseHapProfileCommand(), ERR_INVALID_VALUE);
+    EXPECT_NE(invalid->resultReceiver_.find("usage: bundle_test_tool parseHapProfile"), std::string::npos);
+    EXPECT_EQ(g_profileCalls, 0);
 }
