@@ -220,6 +220,20 @@ private:
     ErrCode ExecuteQueryExtensionAbilityInfoOptimal(const std::string &bundleName,
         const std::string &abilityName, const std::string &action, const std::string &entity,
         const std::string &uri, const std::string &type, int32_t flags, int32_t userId);
+    ErrCode RunAsQueryCloneExtensionAbilityInfo();
+    ErrCode ParseQueryCloneExtensionAbilityInfoOptions(std::string &bundleName, std::string &abilityName,
+        int32_t &appIndex, int32_t &flags, int32_t &userId);
+    ErrCode HandleQueryCloneExtAbilityInfoOption(int32_t option, int32_t counter, std::string &bundleName,
+        std::string &abilityName, int32_t &appIndex, int32_t &flags, int32_t &userId);
+    ErrCode CheckQueryCloneExtAbilityInfoNoOption(int32_t counter);
+    ErrCode SetQueryCloneExtAbilityInfoParam(int32_t option, std::string &bundleName,
+        std::string &abilityName, int32_t &appIndex, int32_t &flags, int32_t &userId);
+    ErrCode SetQueryCloneExtAbilityInfoIntParam(int32_t option, int32_t &appIndex, int32_t &flags,
+        int32_t &userId);
+    ErrCode CheckQueryCloneExtAbilityInfoIntValue(int32_t &value);
+    ErrCode CheckQueryCloneExtAbilityInfoParam(const std::string &bundleName, const std::string &abilityName);
+    ErrCode ExecuteQueryCloneExtensionAbilityInfo(const std::string &bundleName,
+        const std::string &abilityName, int32_t appIndex, int32_t flags, int32_t userId);
     ErrCode RunAsGetSandboxExtAbilityInfoOptimal();
     ErrCode ParseGetSandboxExtAbilityInfoOptimalOptions(std::string &bundleName, std::string &abilityName,
         std::string &action, std::string &entity, std::string &uri, std::string &type, int32_t &flags,

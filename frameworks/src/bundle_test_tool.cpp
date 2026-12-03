@@ -260,6 +260,7 @@ static const std::string HELP_MSG =
     "  batchQueryAbilityInfos           batch get ability infos by repeated want specs\n"
     "  queryAbilityInfoByContinueType   get ability info by continue type\n"
     "  queryExtensionAbilityInfoOptimal get the optimal extension ability info by implicit want\n"
+    "  queryCloneExtensionAbilityInfo  get the clone extension ability info by element name and app index\n"
     "  getSandboxExtAbilityInfoOptimal  get the optimal ext ability info of a sandbox app\n"
     "  cleanBundleCacheFilesAutomatic   clear cache data of a specified size\n"
     "  cleanBundlePartialCacheAutomatic clear partial or all cache data of a specified bundle\n"
@@ -668,6 +669,18 @@ const std::string HELP_MSG_QUERY_EXT_ABILITY_INFO_OPTIMAL =
     "  -e, --entity <entity>                  specify entity\n"
     "  -r, --uri <uri>                        specify uri\n"
     "  -t, --type <type>                      specify type\n"
+    "  -f, --flags <flags>                    specify extension info flags (default: 0)\n"
+    "  -u, --user-id <user-id>                specify a user id\n";
+
+const std::string HELP_MSG_QUERY_CLONE_EXT_ABILITY_INFO =
+    "usage: bundle_test_tool queryCloneExtensionAbilityInfo <options>\n"
+    "eg:bundle_test_tool queryCloneExtensionAbilityInfo -n <bundle-name> "
+    "-b <ability-name> -i <app-index> -f <flags> -u <user-id>\n"
+    "options list:\n"
+    "  -h, --help                             list available commands\n"
+    "  -n, --bundle-name <bundle-name>        specify bundle name\n"
+    "  -b, --ability-name <ability-name>      specify extension ability name\n"
+    "  -i, --app-index <app-index>            specify clone app index (default: 0)\n"
     "  -f, --flags <flags>                    specify extension info flags (default: 0)\n"
     "  -u, --user-id <user-id>                specify a user id\n";
 
@@ -1190,6 +1203,10 @@ const std::string HELP_MSG_NO_QUERY_EXT_ABILITY_INFO_OPTIMAL =
     "a uri with '-r' or '--uri' \n"
     "or a type with '-t' or '--type' \n";
 
+const std::string HELP_MSG_NO_QUERY_CLONE_EXT_ABILITY_INFO =
+    "error: you must specify a bundle name with '-n' or '--bundle-name' \n"
+    "and an ability name with '-b' or '--ability-name' \n";
+
 const std::string HELP_MSG_NO_GET_SANDBOX_EXT_ABILITY_INFO_OPTIMAL =
     "error: you must specify at least one of a bundle name with '-n' or '--bundle-name' \n"
     "an ability name with '-b' or '--ability-name' \n"
@@ -1513,6 +1530,11 @@ const std::string STRING_QUERY_EXT_ABILITY_INFO_OPTIMAL_OK =
     "queryExtensionAbilityInfoOptimal successfully\n";
 const std::string STRING_QUERY_EXT_ABILITY_INFO_OPTIMAL_NG =
     "queryExtensionAbilityInfoOptimal failed\n";
+
+const std::string STRING_QUERY_CLONE_EXT_ABILITY_INFO_OK =
+    "queryCloneExtensionAbilityInfo successfully\n";
+const std::string STRING_QUERY_CLONE_EXT_ABILITY_INFO_NG =
+    "queryCloneExtensionAbilityInfo failed\n";
 
 const std::string STRING_GET_SANDBOX_EXT_ABILITY_INFO_OPTIMAL_OK =
     "getSandboxExtAbilityInfoOptimal successfully\n";
@@ -1979,6 +2001,17 @@ const struct option LONG_OPTIONS_QUERY_ABILITY_INFO_BY_CONTINUE_TYPE[] = {
     {"bundle-name", required_argument, nullptr, 'n'},
     {"continueType", required_argument, nullptr, 'c'},
     {"userId", required_argument, nullptr, 'u'},
+    {nullptr, 0, nullptr, 0},
+};
+
+const std::string SHORT_OPTIONS_QUERY_CLONE_EXT_ABILITY_INFO = "hn:b:i:f:u:";
+const struct option LONG_OPTIONS_QUERY_CLONE_EXT_ABILITY_INFO[] = {
+    {"help", no_argument, nullptr, 'h'},
+    {"bundle-name", required_argument, nullptr, 'n'},
+    {"ability-name", required_argument, nullptr, 'b'},
+    {"app-index", required_argument, nullptr, 'i'},
+    {"flags", required_argument, nullptr, 'f'},
+    {"user-id", required_argument, nullptr, 'u'},
     {nullptr, 0, nullptr, 0},
 };
 
@@ -2561,6 +2594,8 @@ ErrCode BundleTestTool::CreateCommandMap()
         {"batchQueryAbilityInfos", std::bind(&BundleTestTool::RunAsBatchQueryAbilityInfos, this)},
         {"queryExtensionAbilityInfoOptimal",
             std::bind(&BundleTestTool::RunAsQueryExtensionAbilityInfoOptimal, this)},
+        {"queryCloneExtensionAbilityInfo",
+            std::bind(&BundleTestTool::RunAsQueryCloneExtensionAbilityInfo, this)},
         {"getSandboxExtAbilityInfoOptimal",
             std::bind(&BundleTestTool::RunAsGetSandboxExtAbilityInfoOptimal, this)},
         {"getCloneBundleInfoExt", std::bind(&BundleTestTool::RunAsGetCloneBundleInfoExt, this)},
@@ -12007,6 +12042,161 @@ ErrCode BundleTestTool::ExecuteQueryExtensionAbilityInfoOptimal(const std::strin
     }
 
     nlohmann::json jsonObject = extensionInfo;
+    jsonObject["applicationInfo"] = extensionInfo.applicationInfo;
+    resultReceiver_.append(STRING_QUERY_CLONE_EXT_ABILITY_INFO_OK);
+    resultReceiver_.append(jsonObject.dump(Constants::DUMP_INDENT));
+    resultReceiver_.append("\n");
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::RunAsQueryCloneExtensionAbilityInfo()
+{
+    APP_LOGI("RunAsQueryCloneExtensionAbilityInfo start");
+    std::string bundleName;
+    std::string abilityName;
+    int32_t appIndex = 0;
+    int32_t flags = static_cast<int32_t>(GetExtensionAbilityInfoFlag::GET_EXTENSION_ABILITY_INFO_DEFAULT);
+    int32_t userId = Constants::UNSPECIFIED_USERID;
+    ErrCode result = ParseQueryCloneExtensionAbilityInfoOptions(bundleName, abilityName, appIndex, flags, userId);
+    APP_LOGI("bundleName: %{public}s, abilityName: %{public}s, appIndex: %{public}d, "
+        "flags: %{public}d, userId: %{public}d", bundleName.c_str(), abilityName.c_str(), appIndex, flags, userId);
+    if (result != OHOS::ERR_OK) {
+        resultReceiver_.append(HELP_MSG_QUERY_CLONE_EXT_ABILITY_INFO);
+        return result;
+    }
+    return ExecuteQueryCloneExtensionAbilityInfo(bundleName, abilityName, appIndex, flags, userId);
+}
+
+ErrCode BundleTestTool::ParseQueryCloneExtensionAbilityInfoOptions(std::string &bundleName,
+    std::string &abilityName, int32_t &appIndex, int32_t &flags, int32_t &userId)
+{
+    int32_t counter = 0;
+    int32_t option = 0;
+    do {
+        counter++;
+        option = getopt_long(argc_, argv_, SHORT_OPTIONS_QUERY_CLONE_EXT_ABILITY_INFO.c_str(),
+            LONG_OPTIONS_QUERY_CLONE_EXT_ABILITY_INFO, nullptr);
+        APP_LOGD("option: %{public}d, optopt: %{public}d, optind: %{public}d", option, optopt, optind);
+        ErrCode result = HandleQueryCloneExtAbilityInfoOption(option, counter, bundleName, abilityName,
+            appIndex, flags, userId);
+        if (result != OHOS::ERR_OK) {
+            return result;
+        }
+    } while (option != -1);
+    return CheckQueryCloneExtAbilityInfoParam(bundleName, abilityName);
+}
+
+ErrCode BundleTestTool::HandleQueryCloneExtAbilityInfoOption(int32_t option, int32_t counter,
+    std::string &bundleName, std::string &abilityName, int32_t &appIndex, int32_t &flags, int32_t &userId)
+{
+    if (optind < 0 || optind > argc_) {
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    if (option == -1) {
+        return CheckQueryCloneExtAbilityInfoNoOption(counter);
+    }
+    if (option == '?') {
+        resultReceiver_.append(STRING_REQUIRE_CORRECT_VALUE);
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    return SetQueryCloneExtAbilityInfoParam(option, bundleName, abilityName, appIndex, flags, userId);
+}
+
+ErrCode BundleTestTool::CheckQueryCloneExtAbilityInfoNoOption(int32_t counter)
+{
+    if ((counter == 1) && (strcmp(argv_[optind], cmd_.c_str()) == 0)) {
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::SetQueryCloneExtAbilityInfoParam(int32_t option, std::string &bundleName,
+    std::string &abilityName, int32_t &appIndex, int32_t &flags, int32_t &userId)
+{
+    switch (option) {
+        case 'h': {
+            return OHOS::ERR_INVALID_VALUE;
+        }
+        case 'n': {
+            bundleName = optarg;
+            return OHOS::ERR_OK;
+        }
+        case 'b': {
+            abilityName = optarg;
+            return OHOS::ERR_OK;
+        }
+        default: {
+            return SetQueryCloneExtAbilityInfoIntParam(option, appIndex, flags, userId);
+        }
+    }
+}
+
+ErrCode BundleTestTool::SetQueryCloneExtAbilityInfoIntParam(int32_t option,
+    int32_t &appIndex, int32_t &flags, int32_t &userId)
+{
+    switch (option) {
+        case 'i': {
+            return CheckQueryCloneExtAbilityInfoIntValue(appIndex);
+        }
+        case 'f': {
+            return CheckQueryCloneExtAbilityInfoIntValue(flags);
+        }
+        case 'u': {
+            return CheckQueryCloneExtAbilityInfoIntValue(userId);
+        }
+        default: {
+            std::string unknownOption;
+            std::string unknownOptionMsg = GetUnknownOptionMsg(unknownOption);
+            resultReceiver_.append(unknownOptionMsg);
+            return OHOS::ERR_INVALID_VALUE;
+        }
+    }
+}
+
+ErrCode BundleTestTool::CheckQueryCloneExtAbilityInfoIntValue(int32_t &value)
+{
+    if (!OHOS::StrToInt(optarg, value) || value < 0) {
+        resultReceiver_.append(STRING_REQUIRE_CORRECT_VALUE);
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::CheckQueryCloneExtAbilityInfoParam(const std::string &bundleName,
+    const std::string &abilityName)
+{
+    if (bundleName.empty() || abilityName.empty()) {
+        resultReceiver_.append(HELP_MSG_NO_QUERY_CLONE_EXT_ABILITY_INFO);
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::ExecuteQueryCloneExtensionAbilityInfo(const std::string &bundleName,
+    const std::string &abilityName, int32_t appIndex, int32_t flags, int32_t userId)
+{
+    if (bundleMgrProxy_ == nullptr) {
+        APP_LOGE("bundleMgrProxy_ is nullptr");
+        resultReceiver_.append(STRING_QUERY_CLONE_EXT_ABILITY_INFO_NG);
+        return OHOS::ERR_INVALID_VALUE;
+    }
+
+    ElementName elementName("", bundleName, abilityName, "");
+    userId = BundleCommandCommon::GetCurrentUserId(userId);
+
+    ExtensionAbilityInfo extensionInfo;
+    setuid(Constants::FOUNDATION_UID);
+    ErrCode ret = bundleMgrProxy_->QueryCloneExtensionAbilityInfoWithAppIndex(elementName, flags, appIndex,
+        extensionInfo, userId);
+    setuid(Constants::ROOT_UID);
+    if (ret != ERR_OK) {
+        resultReceiver_.append(STRING_QUERY_CLONE_EXT_ABILITY_INFO_NG);
+        resultReceiver_.append("errCode is " + std::to_string(ret) + "\n");
+        return ret;
+    }
+
+    nlohmann::json jsonObject = extensionInfo;
+    jsonObject["applicationInfo"] = extensionInfo.applicationInfo;
     resultReceiver_.append(STRING_QUERY_EXT_ABILITY_INFO_OPTIMAL_OK);
     resultReceiver_.append(jsonObject.dump(Constants::DUMP_INDENT));
     resultReceiver_.append("\n");
