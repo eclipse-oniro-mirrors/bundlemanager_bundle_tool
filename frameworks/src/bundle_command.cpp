@@ -2446,6 +2446,10 @@ int32_t BundleManagerShellCommand::InstallOperation(const std::vector<std::strin
         APP_LOGE("install invalid path");
         return IStatusReceiver::ERR_INSTALL_FILE_PATH_INVALID;
     }
+    if (res == ERR_APPEXECFWK_INSTALL_INVALID_HAP_SIZE) {
+        APP_LOGE("install package size exceeds limit");
+        return IStatusReceiver::ERR_INSTALL_INVALID_HAP_SIZE;
+    }
     if (res == ERR_APPEXECFWK_INSTALL_DISK_MEM_INSUFFICIENT) {
         APP_LOGE("install failed due to no space left");
         return IStatusReceiver::ERR_INSTALL_DISK_MEM_INSUFFICIENT;
