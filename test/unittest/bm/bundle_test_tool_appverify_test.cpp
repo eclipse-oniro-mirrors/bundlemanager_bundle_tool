@@ -25,7 +25,9 @@
 #include "bundle_test_tool.h"
 #undef protected
 #undef private
+#include "bms_extension_data_mgr.h"
 #include "interfaces/hap_verify.h"
+#include "provision/provision_verify.h"
 
 using namespace testing::ext;
 using namespace OHOS;
@@ -34,6 +36,10 @@ namespace Verify = OHOS::Security::Verify;
 
 namespace {
 int g_calls = 0;
+int g_deviceChecks = 0;
+bool g_detected = false;
+bool g_rd = false;
+Verify::DevMode g_mode = Verify::DevMode::DEFAULT;
 int32_t g_result = Verify::VERIFY_SUCCESS;
 Verify::VerifyParams g_params;
 int g_profileCalls = 0;
@@ -41,7 +47,26 @@ std::string g_profilePath;
 bool g_profileReadFile = false;
 }
 
+namespace OHOS::AppExecFwk {
+bool BmsExtensionDataMgr::IsRdDevice()
+{
+    ++g_deviceChecks;
+    return g_detected;
+}
+}
+
 namespace OHOS::Security::Verify {
+void SetDevMode(DevMode mode)
+{
+    g_mode = mode;
+}
+
+void SetRdDevice(bool rd)
+{
+    g_rd = rd;
+}
+
+
 // Override the library entry in this test executable to exercise the command without device trust state.
 int32_t VerifyOrParseHapPermission(const VerifyParams& params, BootstrapInfo& bootstrap,
     ProvisionInfo& provision, bool& changed)
@@ -68,6 +93,10 @@ public:
     void SetUp() override
     {
         g_calls = 0;
+        g_deviceChecks = 0;
+        g_detected = false;
+        g_rd = false;
+        g_mode = Verify::DevMode::DEFAULT;
         g_result = Verify::VERIFY_SUCCESS;
         g_params = Verify::VerifyParams {};
         g_profileCalls = 0;
@@ -110,6 +139,30 @@ HWTEST_F(BundleTestToolAppverifyTest, DefaultCertificateDirectory, TestSize.Leve
     EXPECT_EQ(command->RunAsVerifyHapPermissionCommand(), ERR_OK);
     EXPECT_EQ(g_calls, 1);
     EXPECT_TRUE(g_params.certPath.empty());
+    EXPECT_EQ(g_deviceChecks, 0);
+}
+
+HWTEST_F(BundleTestToolAppverifyTest, DetectDeviceBeforeVerification, TestSize.Level1)
+{
+    g_detected = true;
+    auto command = Command({"-e", "-p", "/test.hap", "-c", "/certs"});
+    EXPECT_EQ(command->RunAsVerifyHapPermissionCommand(), ERR_OK);
+    EXPECT_EQ(g_deviceChecks, 1);
+    EXPECT_EQ(g_calls, 1);
+    EXPECT_TRUE(g_rd);
+    EXPECT_EQ(g_mode, Verify::DevMode::DEV);
+    EXPECT_EQ(g_params.certPath, "/certs");
+    EXPECT_TRUE(g_params.verifyEnterpriseResign);
+}
+
+HWTEST_F(BundleTestToolAppverifyTest, UnconfirmedDeviceKeepsDefaults, TestSize.Level1)
+{
+    auto command = Command({"-p", "/test.hap", "-e"});
+    EXPECT_EQ(command->RunAsVerifyHapPermissionCommand(), ERR_OK);
+    EXPECT_EQ(g_deviceChecks, 1);
+    EXPECT_EQ(g_calls, 1);
+    EXPECT_FALSE(g_rd);
+    EXPECT_EQ(g_mode, Verify::DevMode::DEFAULT);
 }
 
 HWTEST_F(BundleTestToolAppverifyTest, PropagatesVerificationFailure, TestSize.Level1)
@@ -134,6 +187,7 @@ HWTEST_F(BundleTestToolAppverifyTest, HelpDoesNotVerify, TestSize.Level1)
 HWTEST_F(BundleTestToolAppverifyTest, RejectsInvalidArguments, TestSize.Level1)
 {
     for (const auto& options : std::vector<std::vector<std::string>> {
+        {"-e"}, {"-p", "/a.hap", "-e", "-e"}, {"-p", "/a.hap", "-e", "1"},
         {}, {"-p"}, {"-c", "/certs"}, {"-p", "-h"}, {"-p", ""},
         {"-p", "/a.hap", "-p", "/b.hap"}, {"-p", "/a.hap", "-c"},
         {"-p", "/a.hap", "-c", "/x", "-c", "/y"}, {"-p", "/a.hap", "--fast"}}) {

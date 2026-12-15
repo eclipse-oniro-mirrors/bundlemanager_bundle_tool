@@ -447,6 +447,7 @@ ohos_unittest("bundle_test_tool_install_existed_test") {
     "bundle_framework:appexecfwk_core",
     "bundle_framework:bundle_napi_common",
     "bundle_framework:bundle_tool_libs",
+    "bundle_framework:bundlemgr_extension",
     "bundle_framework:libappexecfwk_common",
     "bundle_framework:spm_module_parser",
     "c_utils:utils",
@@ -460,6 +461,7 @@ ohos_unittest("bundle_test_tool_install_existed_test") {
     "json:nlohmann_json_static",
     "jsoncpp:jsoncpp",
     "os_account:os_account_innerkits",
+    "relational_store:native_rdb",
     "samgr:samgr_proxy",
     "selinux_adapter:librestorecon",
   ]
@@ -500,6 +502,7 @@ ohos_unittest("bundle_test_tool_cache_stat_test") {
     "bundle_framework:appexecfwk_core",
     "bundle_framework:bundle_napi_common",
     "bundle_framework:bundle_tool_libs",
+    "bundle_framework:bundlemgr_extension",
     "bundle_framework:libappexecfwk_common",
     "bundle_framework:spm_module_parser",
     "c_utils:utils",
@@ -513,6 +516,7 @@ ohos_unittest("bundle_test_tool_cache_stat_test") {
     "json:nlohmann_json_static",
     "jsoncpp:jsoncpp",
     "os_account:os_account_innerkits",
+    "relational_store:native_rdb",
     "samgr:samgr_proxy",
     "selinux_adapter:librestorecon",
   ]
@@ -554,6 +558,7 @@ ohos_unittest("bundle_test_ipc_caller_test") {
     "bundle_framework:appexecfwk_core",
     "bundle_framework:bundle_napi_common",
     "bundle_framework:bundle_tool_libs",
+    "bundle_framework:bundlemgr_extension",
     "bundle_framework:libappexecfwk_common",
     "bundle_framework:spm_module_parser",
     "c_utils:utils",
@@ -567,6 +572,7 @@ ohos_unittest("bundle_test_ipc_caller_test") {
     "json:nlohmann_json_static",
     "jsoncpp:jsoncpp",
     "os_account:os_account_innerkits",
+    "relational_store:native_rdb",
     "samgr:samgr_proxy",
     "selinux_adapter:librestorecon",
   ]
@@ -607,6 +613,7 @@ ohos_unittest("bundle_test_tool_appverify_test") {
     "bundle_framework:appexecfwk_core",
     "bundle_framework:bundle_napi_common",
     "bundle_framework:bundle_tool_libs",
+    "bundle_framework:bundlemgr_extension",
     "bundle_framework:libappexecfwk_common",
     "bundle_framework:spm_module_parser",
     "c_utils:utils",
@@ -620,6 +627,7 @@ ohos_unittest("bundle_test_tool_appverify_test") {
     "json:nlohmann_json_static",
     "jsoncpp:jsoncpp",
     "os_account:os_account_innerkits",
+    "relational_store:native_rdb",
     "samgr:samgr_proxy",
     "selinux_adapter:librestorecon",
   ]
