@@ -58,6 +58,7 @@ private:
 
     ErrCode RunAsHelpCommand();
     ErrCode RunAsVerifyHapPermissionCommand();
+    ErrCode ParseVerifyHapPermissionArgs(std::string &path, std::string &certPath, bool &detectDevice);
     ErrCode RunAsParseHapProfileCommand();
     ErrCode RunAsCheckCommand();
     ErrCode CheckOperation(int userId, std::string deviceId, std::string bundleName,

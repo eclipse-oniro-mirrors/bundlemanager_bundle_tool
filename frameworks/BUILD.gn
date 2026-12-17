@@ -173,6 +173,7 @@ ohos_source_set("tools_test_bm_source_set") {
     "bundle_framework:appexecfwk_base",
     "bundle_framework:appexecfwk_core",
     "bundle_framework:bundle_tool_libs",
+    "bundle_framework:bundlemgr_extension",
     "bundle_framework:spm_module_parser",
     "c_utils:utils",
     "cJSON:cjson_static",
@@ -182,6 +183,7 @@ ohos_source_set("tools_test_bm_source_set") {
     "ipc:ipc_core",
     "jsoncpp:jsoncpp",
     "os_account:os_account_innerkits",
+    "relational_store:native_rdb",
     "samgr:samgr_proxy",
     "selinux_adapter:librestorecon",
   ]

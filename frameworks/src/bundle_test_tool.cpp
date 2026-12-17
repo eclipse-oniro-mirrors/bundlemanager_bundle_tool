@@ -47,7 +47,9 @@
 #include "common_event_manager.h"
 #include "common_event_support.h"
 #include "permission_define.h"
+#include "bms_extension_data_mgr.h"
 #include "interfaces/hap_verify.h"
+#include "provision/provision_verify.h"
 #include "iservice_registry.h"
 #include "data_group_info.h"
 #include "ipc_group_info.h"
@@ -200,10 +202,11 @@ const std::string MSG_ERR_BUNDLEMANAGER_SET_DEBUG_MODE_UID_CHECK_FAILED = "error
 
 static const std::string TOOL_NAME = "bundle_test_tool";
 const std::string HELP_MSG_VERIFY_HAP_PERMISSION =
-    "usage: bundle_test_tool verifyHapPermission -p <package-path> [-c <enterprise-cert-dir>]\n"
+    "usage: bundle_test_tool verifyHapPermission -p <package-path> [-c <enterprise-cert-dir>] [-e]\n"
     "  -h  show help\n"
     "  -p  signed package path\n"
     "  -c  enterprise certificate directory (optional)\n"
+    "  -e  detect RD device via the BMS extension before local verification (optional)\n"
     "Verification always uses All mode with enterprise re-sign verification enabled.\n"
     "Check the printed AppVerify ret; the tool process exit code is not the verification result.\n";
 
@@ -2665,16 +2668,14 @@ ErrCode BundleTestTool::CreateMessageMap()
     return OHOS::ERR_OK;
 }
 
-ErrCode BundleTestTool::RunAsVerifyHapPermissionCommand()
+ErrCode BundleTestTool::ParseVerifyHapPermissionArgs(std::string &path, std::string &certPath, bool &detectDevice)
 {
-    std::string path;
-    std::string certPath;
-    if (argList_.size() == 1 && argList_[0] == "-h") {
-        resultReceiver_ = HELP_MSG_VERIFY_HAP_PERMISSION;
-        return OHOS::ERR_OK;
-    }
     for (size_t i = 0; i < argList_.size(); ++i) {
         const std::string option = argList_[i];
+        if (option == "-e" && !detectDevice) {
+            detectDevice = true;
+            continue;
+        }
         if ((option != "-p" && option != "-c") || i + 1 >= argList_.size() ||
             argList_[i + 1].empty() || argList_[i + 1][0] == '-') {
             resultReceiver_ = "error: invalid arguments.\n" + HELP_MSG_VERIFY_HAP_PERMISSION;
@@ -2691,6 +2692,22 @@ ErrCode BundleTestTool::RunAsVerifyHapPermissionCommand()
         resultReceiver_ = "error: package path is required.\n" + HELP_MSG_VERIFY_HAP_PERMISSION;
         return OHOS::ERR_INVALID_VALUE;
     }
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::RunAsVerifyHapPermissionCommand()
+{
+    std::string path;
+    std::string certPath;
+    bool detectDevice = false;
+    if (argList_.size() == 1 && argList_[0] == "-h") {
+        resultReceiver_ = HELP_MSG_VERIFY_HAP_PERMISSION;
+        return OHOS::ERR_OK;
+    }
+    ErrCode result = ParseVerifyHapPermissionArgs(path, certPath, detectDevice);
+    if (result != OHOS::ERR_OK) {
+        return result;
+    }
     namespace Verify = OHOS::Security::Verify;
     Verify::VerifyParams params;
     params.filePath = path;
@@ -2700,6 +2717,15 @@ ErrCode BundleTestTool::RunAsVerifyHapPermissionCommand()
     Verify::BootstrapInfo bootstrapInfo;
     Verify::ProvisionInfo provisionInfo;
     bool isChanged = false;
+    if (detectDevice) {
+        BmsExtensionDataMgr extension;
+        if (extension.IsRdDevice()) {
+            Verify::SetDevMode(Verify::DevMode::DEV);
+            Verify::SetRdDevice(true);
+        } else {
+            APP_LOGI("RD device not confirmed by BMS extension, keeping default verification policy");
+        }
+    }
     const auto begin = std::chrono::steady_clock::now();
     const int32_t ret = Verify::VerifyOrParseHapPermission(params, bootstrapInfo, provisionInfo, isChanged);
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
