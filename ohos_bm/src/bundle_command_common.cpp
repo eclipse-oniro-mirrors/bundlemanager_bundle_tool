@@ -229,6 +229,10 @@ std::map<int32_t, std::string> BundleCommandCommon::bundleMessageMap_ = {
         "make sure the UDID of your device is configured in the signing profile." },
     { IStatusReceiver::ERR_INSTALL_DEDUP_SO_LINK_FAILED,
         "error: install failed due to dedup so link failed." },
+    { IStatusReceiver::ERR_INSTALL_DEVELOPER_ID_BUNDLE_NOT_ALLOWED,
+        "error: developer id bundle is not allowed to install." },
+    { IStatusReceiver::ERR_INSTALL_DEVELOPER_ID_DISTRIBUTION_TYPE_CHANGED,
+        "error: install failed due to developer id distribution type changed." },
     // CLI sandbox app uninstall error codes
     { ERR_APPEXECFWK_CLI_SANDBOX_UNINSTALL_INTERNAL_ERROR, "error: cli sandbox app uninstall internal error." },
     { ERR_APPEXECFWK_CLI_SANDBOX_UNINSTALL_INVALID_BUNDLE_NAME,
