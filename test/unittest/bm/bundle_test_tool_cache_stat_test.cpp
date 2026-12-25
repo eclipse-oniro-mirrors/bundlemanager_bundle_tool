@@ -165,6 +165,24 @@ public:
     int32_t callCount = 0;
     ErrCode queryResult = ERR_OK;
 };
+
+class CleanPartialCacheHost : public MockBundleMgrHost {
+public:
+    ErrCode CleanBundlePartialCacheAutomatic(
+        const CleanCacheInfo &cacheInfo, uint64_t &beforeCleanedSize, uint64_t &afterCleanedSize) override
+    {
+        observedUid = geteuid();
+        observedCacheInfo = cacheInfo;
+        beforeCleanedSize = 200;
+        afterCleanedSize = 100;
+        ++callCount;
+        return ERR_OK;
+    }
+
+    uid_t observedUid = 0;
+    int32_t callCount = 0;
+    CleanCacheInfo observedCacheInfo;
+};
 } // namespace
 
 /**
@@ -277,6 +295,117 @@ HWTEST_F(BundleTestToolCacheStatTest, Bundle_Test_Tool_Get_Extension_Sandbox_Dat
     cmd.bundleMgrProxy_ = host;
     EXPECT_EQ(cmd.RunAsGetExtensionSandboxDataDir(), OHOS::ERR_INVALID_VALUE);
     EXPECT_EQ(host->callCount, 0);
+}
+
+/**
+ * @tc.number: Bundle_Test_Tool_Clean_Partial_Cache_0100
+ * @tc.name: CleanBundlePartialCacheAutomatic
+ * @tc.desc: Parse short and long uid options and restore the caller uid after the request.
+ */
+HWTEST_F(BundleTestToolCacheStatTest, Bundle_Test_Tool_Clean_Partial_Cache_0100,
+    Function | MediumTest | TestSize.Level1)
+{
+    if (geteuid() != Constants::ROOT_UID) {
+        GTEST_SKIP() << "Switching caller UID requires root";
+    }
+    const uid_t originalUid = geteuid();
+    for (const char *option : {"-i", "--uid"}) {
+        optind = 0;
+        char *argv[] = {
+            const_cast<char*>("bundle_test_tool"),
+            const_cast<char*>("cleanBundlePartialCacheAutomatic"),
+            const_cast<char*>("-n"),
+            const_cast<char*>("com.example.bundle.one"),
+            const_cast<char*>("-u"),
+            const_cast<char*>("100"),
+            const_cast<char*>("-a"),
+            const_cast<char*>("0"),
+            const_cast<char*>("-s"),
+            const_cast<char*>("100"),
+            const_cast<char*>(option),
+            const_cast<char*>("20010000"),
+        };
+        BundleTestTool cmd(sizeof(argv) / sizeof(argv[0]), argv);
+        sptr<CleanPartialCacheHost> host = new CleanPartialCacheHost();
+        cmd.bundleMgrProxy_ = host;
+
+        EXPECT_EQ(cmd.RunAsCleanBundlePartialCacheAutomaticCommand(), ERR_OK);
+        EXPECT_EQ(host->observedUid, static_cast<uid_t>(20010000));
+        EXPECT_EQ(host->callCount, 1);
+        EXPECT_EQ(host->observedCacheInfo.bundleName, "com.example.bundle.one");
+        EXPECT_EQ(host->observedCacheInfo.userId, 100);
+        EXPECT_EQ(host->observedCacheInfo.appIndex, 0);
+        EXPECT_EQ(host->observedCacheInfo.cacheThreshold, 100);
+        EXPECT_NE(cmd.resultReceiver_.find("clean partial cache successfully"), std::string::npos);
+        ASSERT_EQ(geteuid(), originalUid);
+    }
+}
+
+/**
+ * @tc.number: Bundle_Test_Tool_Clean_Partial_Cache_0200
+ * @tc.name: CleanBundlePartialCacheAutomatic
+ * @tc.desc: Reject malformed or out-of-range uids without calling BMS.
+ */
+HWTEST_F(BundleTestToolCacheStatTest, Bundle_Test_Tool_Clean_Partial_Cache_0200,
+    Function | MediumTest | TestSize.Level1)
+{
+    const uid_t originalUid = geteuid();
+    for (const char *value : {"", "-1", "abc", "20010000x", "2147483648"}) {
+        optind = 0;
+        char *argv[] = {
+            const_cast<char*>("bundle_test_tool"),
+            const_cast<char*>("cleanBundlePartialCacheAutomatic"),
+            const_cast<char*>("-n"),
+            const_cast<char*>("com.example.bundle.one"),
+            const_cast<char*>("-u"),
+            const_cast<char*>("100"),
+            const_cast<char*>("-a"),
+            const_cast<char*>("0"),
+            const_cast<char*>("-s"),
+            const_cast<char*>("100"),
+            const_cast<char*>("-i"),
+            const_cast<char*>(value),
+        };
+        BundleTestTool cmd(sizeof(argv) / sizeof(argv[0]), argv);
+        sptr<CleanPartialCacheHost> host = new CleanPartialCacheHost();
+        cmd.bundleMgrProxy_ = host;
+
+        EXPECT_EQ(cmd.RunAsCleanBundlePartialCacheAutomaticCommand(), OHOS::ERR_INVALID_VALUE);
+        EXPECT_EQ(host->callCount, 0);
+        EXPECT_EQ(geteuid(), originalUid);
+    }
+}
+
+/**
+ * @tc.number: Bundle_Test_Tool_Clean_Partial_Cache_0300
+ * @tc.name: CleanBundlePartialCacheAutomatic
+ * @tc.desc: Preserve the current caller uid when the uid option is omitted.
+ */
+HWTEST_F(BundleTestToolCacheStatTest, Bundle_Test_Tool_Clean_Partial_Cache_0300,
+    Function | MediumTest | TestSize.Level1)
+{
+    optind = 0;
+    char *argv[] = {
+        const_cast<char*>("bundle_test_tool"),
+        const_cast<char*>("cleanBundlePartialCacheAutomatic"),
+        const_cast<char*>("-n"),
+        const_cast<char*>("com.example.bundle.one"),
+        const_cast<char*>("-u"),
+        const_cast<char*>("100"),
+        const_cast<char*>("-a"),
+        const_cast<char*>("0"),
+        const_cast<char*>("-s"),
+        const_cast<char*>("100"),
+    };
+    BundleTestTool cmd(sizeof(argv) / sizeof(argv[0]), argv);
+    sptr<CleanPartialCacheHost> host = new CleanPartialCacheHost();
+    cmd.bundleMgrProxy_ = host;
+    const uid_t originalUid = geteuid();
+
+    EXPECT_EQ(cmd.RunAsCleanBundlePartialCacheAutomaticCommand(), ERR_OK);
+    EXPECT_EQ(host->observedUid, originalUid);
+    EXPECT_EQ(host->callCount, 1);
+    EXPECT_EQ(geteuid(), originalUid);
 }
 
 void BundleTestToolCacheStatTest::TearDown()
