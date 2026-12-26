@@ -522,13 +522,15 @@ const std::string HELP_MSG_AUTO_CLEAN_CACHE_RULE =
 const std::string HELP_MSG_AUTO_CLEAN_PARTIAL_CACHE_RULE =
     "usage: bundle_test_tool <options>\n"
     "eg:bundle_test_tool cleanBundlePartialCacheAutomatic"
-    " -n <bundle-name> -u <user-id> -a <app-index> -s <cache-size> \n"
+    " -n <bundle-name> -u <user-id> -a <app-index> -s <cache-size> -i <uid> \n"
     "options list:\n"
     "  -h, --help                             list available commands\n"
     "  -n, --bundle-name <bundle-name>        specify the bundle name for which to clean cache\n"
     "  -u, --user-id <user-id>                specify the user id for which to clean cache\n"
     "  -a, --app-index <app-index>            specify the app index for which to clean cache\n"
-    "  -s, --cache-size <cache-size>          specify the cache size that needs to be reserved\n";
+    "  -s, --cache-size <cache-size>          specify the cache size that needs to be reserved\n"
+    "  -i, --uid <uid>                        set caller uid before calling\n"
+    "                                         (optional; if omitted, uid is not changed)\n";
 
 const std::string HELP_MSG_NO_ADD_INSTALL_RULE_OPTION =
     "error: you must specify a app id with '-a' or '--app-id' \n"
@@ -1761,7 +1763,7 @@ const struct option LONG_OPTIONS_AUTO_CLEAN_CACHE[] = {
     {nullptr, 0, nullptr, 0},
 };
 
-const std::string SHORT_OPTIONS_AUTO_CLEAN_PARTIAL_CACHE = "hn:u:a:s:p";
+const std::string SHORT_OPTIONS_AUTO_CLEAN_PARTIAL_CACHE = "hn:u:a:s:pi:";
 const struct option LONG_OPTIONS_AUTO_CLEAN_PARTIAL_CACHE[] = {
     {"help", no_argument, nullptr, 'h'},
     {"bundle-name", required_argument, nullptr, 'n'},
@@ -1769,6 +1771,7 @@ const struct option LONG_OPTIONS_AUTO_CLEAN_PARTIAL_CACHE[] = {
     {"app-index", required_argument, nullptr, 'a'},
     {"cache-size", required_argument, nullptr, 's'},
     {"with-permission", no_argument, nullptr, 'p'},
+    {"uid", required_argument, nullptr, 'i'},
     {nullptr, 0, nullptr, 0},
 };
 
@@ -5335,8 +5338,8 @@ ErrCode BundleTestTool::RunAsCleanBundleCacheFilesAutomaticCommand()
     return res;
 }
 
-ErrCode BundleTestTool::CheckCleanBundlePartialCacheAutomaticOption(
-    int32_t option, const std::string &commandName, CleanCacheInfo &cleanCacheInfo, bool &withPermission)
+ErrCode BundleTestTool::CheckCleanBundlePartialCacheAutomaticOption(int32_t option,
+    const std::string &commandName, CleanCacheInfo &cleanCacheInfo, bool &withPermission, int32_t &uid)
 {
     switch (option) {
         case 'h': {
@@ -5375,6 +5378,13 @@ ErrCode BundleTestTool::CheckCleanBundlePartialCacheAutomaticOption(
             withPermission = true;
             break;
         }
+        case 'i': {
+            if (optarg == nullptr || !OHOS::StrToInt(optarg, uid) || uid < 0) {
+                resultReceiver_.append(STRING_REQUIRE_CORRECT_VALUE);
+                return OHOS::ERR_INVALID_VALUE;
+            }
+            break;
+        }
         default: {
             std::string unknownOption = "";
             std::string unknownOptionMsg = GetUnknownOptionMsg(unknownOption);
@@ -5393,6 +5403,7 @@ ErrCode BundleTestTool::RunAsCleanBundlePartialCacheAutomaticCommand()
     std::string commandName = "cleanBundlePartialCacheAutomatic";
     CleanCacheInfo cleanCacheInfo;
     bool withPermission = false;
+    int32_t uid = Constants::INVALID_UID;
     APP_LOGI("RunAsCleanBundlePartialCacheAutomaticCommand is start");
 
     while (true) {
@@ -5411,7 +5422,8 @@ ErrCode BundleTestTool::RunAsCleanBundlePartialCacheAutomaticCommand()
             }
             break;
         }
-        result = CheckCleanBundlePartialCacheAutomaticOption(option, commandName, cleanCacheInfo, withPermission);
+        result = CheckCleanBundlePartialCacheAutomaticOption(
+            option, commandName, cleanCacheInfo, withPermission, uid);
         if (result != OHOS::ERR_OK) {
             resultReceiver_.append(HELP_MSG_AUTO_CLEAN_PARTIAL_CACHE_RULE);
             return OHOS::ERR_INVALID_VALUE;
@@ -5423,7 +5435,18 @@ ErrCode BundleTestTool::RunAsCleanBundlePartialCacheAutomaticCommand()
     }
     uint64_t beforeCleanedSize = 0;
     uint64_t afterCleanedSize = 0;
+    const uid_t originalEuid = geteuid();
+    if (uid != Constants::INVALID_UID && seteuid(static_cast<uid_t>(uid)) != 0) {
+        APP_LOGE("failed to set effective uid to %{public}d", uid);
+        resultReceiver_.append(STRING_SET_EUID_FAILED);
+        return OHOS::ERR_INVALID_VALUE;
+    }
     result = bundleMgrProxy_->CleanBundlePartialCacheAutomatic(cleanCacheInfo, beforeCleanedSize, afterCleanedSize);
+    if (uid != Constants::INVALID_UID && seteuid(originalEuid) != 0) {
+        APP_LOGE("failed to restore effective uid after CleanBundlePartialCacheAutomatic");
+        resultReceiver_.append("error: failed to restore effective uid\n");
+        return OHOS::ERR_INVALID_VALUE;
+    }
     if (result == ERR_OK) {
         std::string resultMsg = "clean partial cache successfully\n";
         resultMsg += "Requested cache size: " + std::to_string(cleanCacheInfo.cacheThreshold) + "bytes\n";
