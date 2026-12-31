@@ -9142,6 +9142,7 @@ ErrCode BundleTestTool::GetLaunchServices(const std::string &bundleName, const s
                 ", runAtLoad: " + std::to_string(launchService.runAtLoad) +
                 ", keepAlive: " + std::to_string(launchService.keepAlive) +
                 ", provideIpcService: " + std::to_string(launchService.provideIpcService) +
+                ", activeOnInstall: " + std::to_string(launchService.activeOnInstall) +
                 ", type: " + LaunchServiceTypeToString(launchService.type) + "\n";
         }
         msg += "}\n";
