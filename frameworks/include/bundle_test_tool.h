@@ -273,6 +273,12 @@ private:
         int32_t flags, int32_t appIndex, int32_t userId);
     ErrCode RunAsCreateBundleDataDirByBundleName();
     ErrCode RunAsCallCommand();
+    ErrCode RunAsReportFsVerityError();
+    ErrCode ParseReportFsVerityErrorOptions(std::string &filePath);
+    // Build the FS_VERITY_ERROR MSG from the given file path: open() + fstat() to read
+    // fileStat.st_ino, then fill it into "vnode[<ino>]". Split out so the inode logic is
+    // unit-testable without the hisysevent service.
+    ErrCode BuildFsVerityEventMsg(const std::string &filePath, std::string &msg);
 
     std::condition_variable cv_;
     std::mutex mutex_;
