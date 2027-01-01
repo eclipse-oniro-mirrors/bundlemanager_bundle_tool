@@ -28,6 +28,7 @@
                 "device_manager",
                 "distributed_bundle_framework",
                 "hilog",
+                "hisysevent",
                 "init",
                 "ipc",
                 "os_account",

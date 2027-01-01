@@ -26,6 +26,7 @@
 #include <set>
 #include <sstream>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -46,6 +47,7 @@
 #include "bundle_tool_callback_stub.h"
 #include "common_event_manager.h"
 #include "common_event_support.h"
+#include "hisysevent.h"
 #include "permission_define.h"
 #include "bms_extension_data_mgr.h"
 #include "interfaces/hap_verify.h"
@@ -136,6 +138,11 @@ constexpr const char* IS_ENTERPRISE_DEVICE = "const.edm.is_enterprise_device";
 constexpr const char* ENABLE_DEBUG_MODE_PARMA = "param.bms.test.enable_debug_mode";
 constexpr const char* RECOVER_DISPOSED_RULE_PERMISSION = "ohos.permission.MANAGE_DISPOSED_APP_STATUS";
 constexpr const char* GET_DISPOSED_RULE_PERMISSION = "ohos.permission.GET_DISPOSED_APP_STATUS";
+// HiSysEventWrite's first argument (domain) is a non-type template parameter,
+// so it must be a constexpr char[] array (not a string literal decayed to a
+// pointer, which is rejected as "pointer to subobject of string literal").
+constexpr char FS_VERITY_EVENT_DOMAIN[] = "KERNEL_VFS";
+constexpr const char* FS_VERITY_EVENT_NAME = "FS_VERITY_ERROR";
 // quick fix error message
 const std::string MSG_ERR_BUNDLEMANAGER_QUICK_FIX_INTERNAL_ERROR = "error: quick fix internal error.\n";
 const std::string MSG_ERR_BUNDLEMANAGER_QUICK_FIX_PARAM_ERROR = "error: param error.\n";
@@ -1646,6 +1653,21 @@ const struct option LONG_OPTIONS[] = {
     {nullptr, 0, nullptr, 0},
 };
 
+const std::string SHORT_OPTIONS_REPORT_FS_VERITY_ERROR = "hp:";
+const struct option LONG_OPTIONS_REPORT_FS_VERITY_ERROR[] = {
+    {"help", no_argument, nullptr, 'h'},
+    {"path", required_argument, nullptr, 'p'},
+    {nullptr, 0, nullptr, 0},
+};
+
+const std::string HELP_MSG_REPORT_FS_VERITY_ERROR =
+    "usage: bundle_test_tool FsVerityEvent <options>\n"
+    "eg:bundle_test_tool FsVerityEvent -p /path/to/executable\n"
+    "options list:\n"
+    "  -h, --help                  list available commands\n"
+    "  -p, --path <file-path>      absolute path of the executable file; its inode is\n"
+    "                              read via fstat() and filled into the event MSG\n";
+
 const std::string SHORT_OPTIONS_INSTALL_EXISTED_BUNDLE = "hn:u:r:p:";
 const struct option LONG_OPTIONS_INSTALL_EXISTED_BUNDLE[] = {
     {"help", no_argument, nullptr, 'h'},
@@ -2658,7 +2680,8 @@ ErrCode BundleTestTool::CreateCommandMap()
         {"createBundleDataDirByBundleName",
             std::bind(&BundleTestTool::RunAsCreateBundleDataDirByBundleName, this)},
         {"install", std::bind(&BundleTestTool::RunAsInstallCommand, this)},
-        {"call", std::bind(&BundleTestTool::RunAsCallCommand, this)}
+        {"call", std::bind(&BundleTestTool::RunAsCallCommand, this)},
+        {"FsVerityEvent", std::bind(&BundleTestTool::RunAsReportFsVerityError, this)}
     };
 
     return OHOS::ERR_OK;
@@ -2776,6 +2799,11 @@ ErrCode BundleTestTool::Init()
 {
     APP_LOGI("BundleTestTool Init()");
     if (cmd_ == "verifyHapPermission" || cmd_ == "parseHapProfile") {
+        return OHOS::ERR_OK;
+    }
+    if (cmd_ == "FsVerityEvent") {
+        // FsVerityEvent is a self-contained local command (open + fstat + HiSysEventWrite)
+        // and does not need the BMS SA 401 proxy, so skip proxy initialization like 'call'.
         return OHOS::ERR_OK;
     }
     if (cmd_ == "call") {
@@ -2902,6 +2930,110 @@ ErrCode BundleTestTool::RunAsCallCommand()
     ErrCode ret = ipcCaller_->ExecuteCommand(subCmd, subArgc, subArgv, output);
     resultReceiver_.append(output);
     return ret;
+}
+
+ErrCode BundleTestTool::ParseReportFsVerityErrorOptions(std::string &filePath)
+{
+    int32_t counter = 0;
+    while (true) {
+        counter++;
+        int32_t option = getopt_long(argc_, argv_, SHORT_OPTIONS_REPORT_FS_VERITY_ERROR.c_str(),
+            LONG_OPTIONS_REPORT_FS_VERITY_ERROR, nullptr);
+        APP_LOGD("option: %{public}d, optopt: %{public}d, optind: %{public}d", option, optopt, optind);
+        if (optind < 0 || optind > argc_) {
+            return OHOS::ERR_INVALID_VALUE;
+        }
+        if (option == -1) {
+            if ((counter == 1) && (strcmp(argv_[optind], cmd_.c_str()) == 0)) {
+                resultReceiver_.append(HELP_MSG_REPORT_FS_VERITY_ERROR);
+                return OHOS::ERR_INVALID_VALUE;
+            }
+            break;
+        }
+        switch (option) {
+            case 'h': {
+                resultReceiver_.append(HELP_MSG_REPORT_FS_VERITY_ERROR);
+                return OHOS::ERR_INVALID_VALUE;
+            }
+            case 'p': {
+                filePath = optarg ? optarg : "";
+                if (filePath.empty()) {
+                    resultReceiver_.append("error: -p/--path requires a non-empty file path\n");
+                    return OHOS::ERR_INVALID_VALUE;
+                }
+                break;
+            }
+            default: {
+                std::string unknownOption;
+                unknownOption.push_back(static_cast<char>(optopt));
+                resultReceiver_.append(GetUnknownOptionMsg(unknownOption));
+                return OHOS::ERR_INVALID_VALUE;
+            }
+        }
+    }
+    if (filePath.empty()) {
+        resultReceiver_.append("error: you must specify a file path with '-p' or '--path'\n");
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::BuildFsVerityEventMsg(const std::string &filePath, std::string &msg)
+{
+    // fstat takes an fd, so open() read-only then fstat(); this also avoids the TOCTOU race
+    // of a plain stat(path). The inode (fileStat.st_ino) is filled into the event MSG.
+    int32_t fd = open(filePath.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        APP_LOGE("open file failed, path: %{public}s, errno: %{public}d", filePath.c_str(), errno);
+        resultReceiver_.append("error: failed to open file: " + filePath +
+            ", errno: " + std::to_string(errno) + "\n");
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    struct stat fileStat = {};
+    int32_t ret = fstat(fd, &fileStat);
+    close(fd);
+    if (ret != 0) {
+        APP_LOGE("fstat failed, path: %{public}s, errno: %{public}d", filePath.c_str(), errno);
+        resultReceiver_.append("error: fstat failed, errno: " + std::to_string(errno) + "\n");
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    msg = "FS verity:check descriptor failed,vnode[" +
+        std::to_string(fileStat.st_ino) + "] err=E_HM_INVAL";
+    return OHOS::ERR_OK;
+}
+
+ErrCode BundleTestTool::RunAsReportFsVerityError()
+{
+    APP_LOGI("RunAsReportFsVerityError start");
+    std::string filePath;
+    if (ParseReportFsVerityErrorOptions(filePath) != OHOS::ERR_OK) {
+        return OHOS::ERR_INVALID_VALUE;
+    }
+
+    std::string msg;
+    if (BuildFsVerityEventMsg(filePath, msg) != OHOS::ERR_OK) {
+        return OHOS::ERR_INVALID_VALUE;
+    }
+
+    std::string function = __FUNCTION__;
+    std::string line = std::to_string(__LINE__);
+    int32_t writeRet = HiSysEventWrite(
+        FS_VERITY_EVENT_DOMAIN,
+        FS_VERITY_EVENT_NAME,
+        HiviewDFX::HiSysEvent::EventType::FAULT,
+        "FUNCTION", function,
+        "LINE", line,
+        "MSG", msg);
+    if (writeRet != 0) {
+        APP_LOGE("HiSysEventWrite failed, ret: %{public}d", writeRet);
+        resultReceiver_.append("error: HiSysEventWrite failed, ret: " + std::to_string(writeRet) + "\n");
+        return OHOS::ERR_INVALID_VALUE;
+    }
+    APP_LOGI("FsVerityEvent success, msg: %{public}s", msg.c_str());
+    resultReceiver_.append("FsVerityEvent success\n");
+    resultReceiver_.append("  path: " + filePath + "\n");
+    resultReceiver_.append("  msg:  " + msg + "\n");
+    return OHOS::ERR_OK;
 }
 
 ErrCode BundleTestTool::CheckOperation(int userId, std::string deviceId, std::string bundleName,
